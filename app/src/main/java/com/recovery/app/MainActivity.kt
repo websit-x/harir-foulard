@@ -1,17 +1,23 @@
 package com.recovery.app
 
+import android.content.Context
 import android.content.Intent
+import android.graphics.BitmapFactory
+import android.media.ThumbnailUtils
 import android.net.Uri
 import android.os.Build
 import android.os.Bundle
 import android.os.Environment
 import android.provider.Settings
+import android.util.Size
 import android.widget.ArrayAdapter
 import android.widget.Button
+import android.widget.ImageView
 import android.widget.ListView
 import android.widget.TextView
 import android.widget.Toast
 import androidx.activity.result.contract.ActivityResultContracts
+import androidx.appcompat.app.AlertDialog
 import androidx.appcompat.app.AppCompatActivity
 import androidx.documentfile.provider.DocumentFile
 import java.io.File
@@ -21,12 +27,20 @@ import kotlin.concurrent.thread
 class MainActivity : AppCompatActivity() {
 
     private lateinit var tvStatus: TextView
+    private lateinit var tvSelectedInfo: TextView
+    private lateinit var ivPreview: ImageView
     private lateinit var listResults: ListView
     private lateinit var btnRecover: Button
+    private lateinit var btnDeletePermanent: Button
 
     private var selectedRootDir: File? = null
+    private var selectedIndex: Int = -1
     private val foundFiles = mutableListOf<File>()
     private val targetExtensions = setOf("jpg", "jpeg", "png", "webp", "mp4", "mkv", "mov", "3gp")
+
+    private val prefs by lazy {
+        getSharedPreferences("saferecovery_prefs", Context.MODE_PRIVATE)
+    }
 
     private val folderPicker = registerForActivityResult(ActivityResultContracts.OpenDocumentTree()) { uri: Uri? ->
         if (uri != null) {
@@ -45,8 +59,11 @@ class MainActivity : AppCompatActivity() {
         setContentView(R.layout.activity_main)
 
         tvStatus = findViewById(R.id.tvStatus)
+        tvSelectedInfo = findViewById(R.id.tvSelectedInfo)
+        ivPreview = findViewById(R.id.ivPreview)
         listResults = findViewById(R.id.listResults)
         btnRecover = findViewById(R.id.btnRecover)
+        btnDeletePermanent = findViewById(R.id.btnDeletePermanent)
 
         val btnPermission = findViewById<Button>(R.id.btnPermission)
         val btnInternal = findViewById<Button>(R.id.btnInternal)
@@ -57,7 +74,7 @@ class MainActivity : AppCompatActivity() {
 
         btnInternal.setOnClickListener {
             selectedRootDir = Environment.getExternalStorageDirectory()
-            tvStatus.text = "المصدر المحدد: ذاكرة الهاتف (${selectedRootDir?.absolutePath})"
+            tvStatus.text = "المصدر المحدد: ذاكرة الهاتف فقط (يمكنك اختيار مجلد DCIM مباشرة)"
         }
 
         btnSdCard.setOnClickListener {
@@ -66,7 +83,8 @@ class MainActivity : AppCompatActivity() {
                 selectedRootDir = sdRoot
                 tvStatus.text = "المصدر المحدد: بطاقة SD (${sdRoot.absolutePath})"
             } else {
-                Toast.makeText(this, "لم يتم العثور على بطاقة SD خارجية", Toast.LENGTH_LONG).show()
+                Toast.makeText(this, "لا توجد بطاقة SD؛ تم ضبط الفحص على الهاتف", Toast.LENGTH_LONG).show()
+                selectedRootDir = Environment.getExternalStorageDirectory()
             }
         }
 
@@ -79,9 +97,80 @@ class MainActivity : AppCompatActivity() {
             startDeepScan(dir)
         }
 
+        listResults.setOnItemClickListener { _, _, position, _ ->
+            if (position in foundFiles.indices) {
+                selectedIndex = position
+                showPreview(foundFiles[position])
+            }
+        }
+
+        btnDeletePermanent.setOnClickListener {
+            if (selectedIndex !in foundFiles.indices) return@setOnClickListener
+            val target = foundFiles[selectedIndex]
+            AlertDialog.Builder(this)
+                .setTitle("حذف نهائي")
+                .setMessage("هل تريد حذف هذا الملف نهائياً ولن يظهر في الفحوصات القادمة؟\n${target.name}")
+                .setPositiveButton("حذف") { _, _ ->
+                    permanentlyDismissFile(target, selectedIndex)
+                }
+                .setNegativeButton("إلغاء", null)
+                .show()
+        }
+
         btnRecover.setOnClickListener {
             if (foundFiles.isEmpty()) return@setOnClickListener
             folderPicker.launch(null)
+        }
+    }
+
+    private fun getDismissedPaths(): MutableSet<String> {
+        return (prefs.getStringSet("dismissed_paths", emptySet()) ?: emptySet()).toMutableSet()
+    }
+
+    private fun permanentlyDismissFile(file: File, index: Int) {
+        val dismissed = getDismissedPaths()
+        dismissed.add(file.absolutePath)
+        prefs.edit().putStringSet("dismissed_paths", dismissed).apply()
+
+        // محاولة حذف الملف فعلياً إذا كان قابلاً للحذف
+        try {
+            if (file.exists()) file.delete()
+        } catch (_: Exception) {
+        }
+
+        foundFiles.removeAt(index)
+        selectedIndex = -1
+        ivPreview.setImageDrawable(null)
+        tvSelectedInfo.text = "تم الحذف النهائي ولن يظهر مجدداً"
+        btnDeletePermanent.isEnabled = false
+        refreshListAdapter()
+        tvStatus.text = "المتبقي في النتائج: ${foundFiles.size} ملف"
+    }
+
+    private fun showPreview(file: File) {
+        tvSelectedInfo.text = "${file.name}\n${file.length() / 1024} KB"
+        btnDeletePermanent.isEnabled = true
+
+        val ext = file.extension.lowercase()
+        thread {
+            val bitmap = try {
+                if (ext in setOf("mp4", "mkv", "mov", "3gp") && Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q) {
+                    ThumbnailUtils.createVideoThumbnail(file, Size(400, 400), null)
+                } else {
+                    BitmapFactory.decodeFile(file.absolutePath)
+                }
+            } catch (_: Exception) {
+                null
+            }
+
+            runOnUiThread {
+                if (bitmap != null) {
+                    ivPreview.setImageBitmap(bitmap)
+                } else {
+                    ivPreview.setImageDrawable(null)
+                    tvSelectedInfo.text = "${file.name}\n(لا تتوفر معاينة بصرية)"
+                }
+            }
         }
     }
 
@@ -118,27 +207,41 @@ class MainActivity : AppCompatActivity() {
     }
 
     private fun startDeepScan(root: File) {
-        foundFiles.clear()
+        val dismissed = getDismissedPaths()
+        val freshResults = mutableListOf<File>()
         btnRecover.isEnabled = false
-        tvStatus.text = "جاري الفحص في وضع القراءة فقط..."
+        btnDeletePermanent.isEnabled = false
+        selectedIndex = -1
+        ivPreview.setImageDrawable(null)
+        tvSelectedInfo.text = "جاري الفحص..."
+        tvStatus.text = "جاري الفحص الجديد (تجاهل المحذوف نهائياً)..."
 
         thread {
-            scanRecursively(root)
+            scanRecursively(root, dismissed, freshResults)
+            freshResults.sortByDescending { it.lastModified() }
             runOnUiThread {
-                val names = foundFiles.map { "${it.name} (${it.length() / 1024} KB)" }
-                listResults.adapter = ArrayAdapter(this, android.R.layout.simple_list_item_1, names)
-                tvStatus.text = "انتهى الفحص: تم العثور على ${foundFiles.size} ملف (مخفي/محذوف/كاش)"
+                foundFiles.clear()
+                foundFiles.addAll(freshResults)
+                refreshListAdapter()
+                tvStatus.text = "تم الفحص: ${foundFiles.size} ملف (الأحدث أولاً)"
                 btnRecover.isEnabled = foundFiles.isNotEmpty()
             }
         }
     }
 
-    private fun scanRecursively(dir: File) {
+    private fun refreshListAdapter() {
+        val names = foundFiles.map { "${it.name} (${it.length() / 1024} KB)" }
+        listResults.adapter = ArrayAdapter(this, android.R.layout.simple_list_item_activated_1, names)
+    }
+
+    private fun scanRecursively(dir: File, dismissed: Set<String>, out: MutableList<File>) {
         val files = dir.listFiles() ?: return
         for (file in files) {
             if (file.isDirectory) {
-                scanRecursively(file)
+                scanRecursively(file, dismissed, out)
             } else {
+                if (file.absolutePath in dismissed) continue
+
                 val name = file.name.lowercase()
                 val ext = file.extension.lowercase()
                 val parentPath = file.parent?.lowercase() ?: ""
@@ -152,7 +255,7 @@ class MainActivity : AppCompatActivity() {
                     parentPath.contains("recycle")
 
                 if (isHiddenOrTrashed && ext in targetExtensions && file.length() > 10 * 1024) {
-                    foundFiles.add(file)
+                    out.add(file)
                 }
             }
         }
@@ -160,8 +263,7 @@ class MainActivity : AppCompatActivity() {
 
     private fun recoverFilesToTree(treeUri: Uri) {
         val targetDir = DocumentFile.fromTreeUri(this, treeUri) ?: return
-        val recoveryFolder = targetDir.createDirectory("Recovered_${System.currentTimeMillis()}") ?: targetDir
-        tvStatus.text = "جاري نسخ الملفات بدون الكتابة فوق الأصل..."
+        tvStatus.text = "جاري حفظ الملفات في المجلد المختار..."
 
         thread {
             var count = 0
@@ -171,7 +273,7 @@ class MainActivity : AppCompatActivity() {
                         "mp4", "mkv", "mov", "3gp" -> "video/*"
                         else -> "image/*"
                     }
-                    val destFile = recoveryFolder.createFile(mime, "${count}_${file.name}") ?: continue
+                    val destFile = targetDir.createFile(mime, "rec_${count}_${file.name}") ?: continue
                     FileInputStream(file).use { input ->
                         contentResolver.openOutputStream(destFile.uri)?.use { output ->
                             input.copyTo(output)
@@ -179,12 +281,11 @@ class MainActivity : AppCompatActivity() {
                         }
                     }
                 } catch (_: Exception) {
-                    // تجاهل الملفات غير القابلة للقراءة
                 }
             }
             runOnUiThread {
-                tvStatus.text = "تم استرجاع $count ملف بنجاح داخل المجلد الذي اخترته!"
-                Toast.makeText(this, "تم الحفظ بأمان ($count ملف)", Toast.LENGTH_LONG).show()
+                tvStatus.text = "تم حفظ $count ملف داخل المجلد الذي اخترته!"
+                Toast.makeText(this, "تم الاسترجاع ($count ملف)", Toast.LENGTH_LONG).show()
             }
         }
     }
