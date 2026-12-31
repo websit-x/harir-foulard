@@ -11,7 +11,7 @@
         android:layout_height="wrap_content"
         android:orientation="horizontal"
         android:gravity="center_vertical"
-        android:layout_marginBottom="16dp">
+        android:layout_marginBottom="12dp">
 
         <TextView
             android:layout_width="0dp"
@@ -26,7 +26,7 @@
             android:id="@+id/btnScanCorner"
             android:layout_width="wrap_content"
             android:layout_height="wrap_content"
-            android:text="فحص واسترجاع الكل"
+            android:text="فحص جديد"
             android:backgroundTint="#1976D2" />
     </LinearLayout>
 
@@ -35,26 +35,18 @@
         android:layout_width="match_parent"
         android:layout_height="wrap_content"
         android:text="1. منح إذن الوصول لجميع الملفات"
-        android:layout_marginBottom="12dp" />
-
-    <TextView
-        android:layout_width="wrap_content"
-        android:layout_height="wrap_content"
-        android:text="اختر وحدة التخزين للفحص (قراءة فقط بدون كتابة):"
-        android:textSize="14sp"
-        android:textColor="#444444"
-        android:layout_marginBottom="8dp" />
+        android:layout_marginBottom="10dp" />
 
     <LinearLayout
         android:layout_width="match_parent"
         android:layout_height="wrap_content"
         android:orientation="horizontal"
-        android:layout_marginBottom="12dp">
+        android:layout_marginBottom="10dp">
 
         <Button
             android:id="@+id/btnInternal"
             android:layout_width="0dp"
-            android:layout_height="64dp"
+            android:layout_height="56dp"
             android:layout_weight="1"
             android:layout_marginEnd="6dp"
             android:text="📱 الهاتف" />
@@ -62,7 +54,7 @@
         <Button
             android:id="@+id/btnSdCard"
             android:layout_width="0dp"
-            android:layout_height="64dp"
+            android:layout_height="56dp"
             android:layout_weight="1"
             android:layout_marginStart="6dp"
             android:text="💾 بطاقة SD" />
@@ -73,24 +65,71 @@
         android:layout_width="match_parent"
         android:layout_height="wrap_content"
         android:text="الحالة: جاهز"
-        android:textSize="14sp"
+        android:textSize="13sp"
         android:textColor="#222222"
         android:layout_marginBottom="8dp" />
 
-    <ListView
-        android:id="@+id/listResults"
+    <!-- منطقة النتائج + معاينة صغيرة بجانب الاسم -->
+    <LinearLayout
         android:layout_width="match_parent"
         android:layout_height="0dp"
         android:layout_weight="1"
-        android:background="#FFFFFF" />
+        android:orientation="horizontal"
+        android:background="#FFFFFF"
+        android:padding="6dp">
+
+        <ListView
+            android:id="@+id/listResults"
+            android:layout_width="0dp"
+            android:layout_height="match_parent"
+            android:layout_weight="1.3"
+            android:choiceMode="singleChoice" />
+
+        <LinearLayout
+            android:layout_width="0dp"
+            android:layout_height="match_parent"
+            android:layout_weight="1"
+            android:orientation="vertical"
+            android:gravity="center"
+            android:padding="8dp"
+            android:background="#FAFAFA">
+
+            <ImageView
+                android:id="@+id/ivPreview"
+                android:layout_width="match_parent"
+                android:layout_height="150dp"
+                android:scaleType="centerCrop"
+                android:contentDescription="معاينة الملف"
+                android:background="#E0E0E0" />
+
+            <TextView
+                android:id="@+id/tvSelectedInfo"
+                android:layout_width="match_parent"
+                android:layout_height="wrap_content"
+                android:text="اضغط على ملف لمعاينته"
+                android:textSize="12sp"
+                android:textColor="#444444"
+                android:gravity="center"
+                android:layout_marginTop="8dp" />
+
+            <Button
+                android:id="@+id/btnDeletePermanent"
+                android:layout_width="match_parent"
+                android:layout_height="wrap_content"
+                android:text="حذف نهائي"
+                android:enabled="false"
+                android:layout_marginTop="8dp"
+                android:backgroundTint="#C62828" />
+        </LinearLayout>
+    </LinearLayout>
 
     <Button
         android:id="@+id/btnRecover"
         android:layout_width="match_parent"
         android:layout_height="wrap_content"
-        android:text="اختيار مجلد الحفظ واسترجاع الملفات"
+        android:text="اختيار مجلد (مثل DCIM) واسترجاع الملفات"
         android:enabled="false"
-        android:layout_marginTop="12dp"
+        android:layout_marginTop="10dp"
         android:backgroundTint="#2E7D32" />
 
 </LinearLayout>
